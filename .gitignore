@@ -1,0 +1,26 @@
+# Temporary and system files
+.DS_Store
+Thumbs.db
+~$*.docx
+*.tmp
+
+# Environment configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+.venv/
+venv/
+*.pyc
+
+# Flutter and Dart
+.dart_tool/
+build/
+.flutter-plugins-dependencies
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
