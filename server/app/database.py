@@ -2,7 +2,8 @@
 # session management, and transaction handling in Python.
 
 from sqlalchemy import create_engine, URL
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from collections.abc import Generator
 
 from app.config import (
     DB_HOST,
@@ -41,3 +42,10 @@ SessionLocal = sessionmaker(
 # Base class for database models.
 class Base(DeclarativeBase):
     pass
+
+# Provides session for HTTP request and closes it when done.
+def get_db() -> Generator[Session, None, None]:
+    """Provide a database session for a request."""
+
+    with SessionLocal() as session:
+        yield session

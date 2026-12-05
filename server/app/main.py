@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
+from app.routers import parking
 
 
 # Initialize the FastAPI application.
@@ -14,6 +15,9 @@ app = FastAPI(
     description="REST API for the Smart City Parking System.",
     version="0.1.0",
 )
+
+# Register application routers.
+app.include_router(parking.router)
 
 
 @app.get("/api/v1/health", tags=["System"])
