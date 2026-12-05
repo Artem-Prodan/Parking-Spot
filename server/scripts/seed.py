@@ -5,7 +5,10 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.database import SessionLocal
-from app.models import ParkingSpace
+from app.models import ParkingSpace, User
+
+# Temporary development account used before authentication is implemented.
+TEST_USER_ID = UUID("10000000-0000-4000-8000-000000000001")
 
 
 # Simulated parking locations in Warsaw.
@@ -104,5 +107,28 @@ def seed_parking_spaces() -> None:
     print(f"Inserted parking spaces: {inserted}")
 
 
+def seed_test_user() -> None:
+    """Create a temporary development account."""
+
+    with SessionLocal.begin() as session:
+        existing = session.get(User, TEST_USER_ID)
+
+        if existing is not None:
+            print("Test user already exists.")
+            return
+
+        user = User(
+            id=TEST_USER_ID,
+            email="test@parking.example",
+            password_hash="LOGIN_DISABLED",
+            role="USER",
+        )
+
+        session.add(user)
+
+    print("Test user created.")
+
+
 if __name__ == "__main__":
     seed_parking_spaces()
+    seed_test_user()

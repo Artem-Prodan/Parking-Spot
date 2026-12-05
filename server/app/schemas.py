@@ -22,3 +22,19 @@ class ParkingSearchResponse(BaseModel):
 
     updated_at: datetime
     spaces: list[ParkingSpaceResponse]
+    
+
+class HoldRequest(BaseModel):
+    """Request to temporarily block a parking space."""
+
+    space_id: UUID
+
+
+class HoldResponse(BaseModel):
+    """Server-confirmed temporary parking block."""
+
+    reservation_id: UUID
+    status: str
+    hold_expires_at: datetime
+    amount: str
+    currency: str
