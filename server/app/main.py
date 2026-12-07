@@ -3,16 +3,17 @@
 
 import logging
 
-from fastapi import Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError
-
-from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.database import engine
-from app.routers import parking, reservations, auth
+from app.routers import admin, auth, parking, reservations
+
+
+# Configure application logging.
+logger = logging.getLogger(__name__)
 
 
 # Initialize the FastAPI application.
@@ -22,15 +23,18 @@ app = FastAPI(
     version="0.1.0",
 )
 
+
 # Register application routers.
+app.include_router(auth.router)
 app.include_router(parking.router)
 app.include_router(reservations.router)
-app.include_router(auth.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/v1/health", tags=["System"])
 def health_check() -> dict[str, str]:
     """Check service and database availability."""
+
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
@@ -46,9 +50,6 @@ def health_check() -> dict[str, str]:
         "service": "parking-spot",
         "database": "connected",
     }
-
-# Configure application logging.
-logger = logging.getLogger(__name__)
 
 
 @app.exception_handler(OperationalError)

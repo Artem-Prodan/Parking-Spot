@@ -9,8 +9,9 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ParkingSpace, Reservation
+from app.models import ParkingSpace, Reservation, User
 from app.schemas import ParkingSearchResponse, ParkingSpaceResponse
+from app.dependencies import get_current_user
 
 
 router = APIRouter(
@@ -55,6 +56,7 @@ def get_parking_spaces(
     latitude: Annotated[float, Query(ge=-90, le=90)],
     longitude: Annotated[float, Query(ge=-180, le=180)],
     db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> ParkingSearchResponse:
     """Retrieve active parking spaces sorted by distance."""
 

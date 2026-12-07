@@ -1,23 +1,28 @@
 # SQLAlchemy is used to retrieve and lock database records,
 # create reservations, and manage atomic transactions.
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import get_current_user
 from app.models import (
     User,
     ParkingSpace,
     Reservation,
     OperationRecord,
 )
-from app.schemas import HoldRequest, HoldResponse
+from app.schemas import (
+    HoldRequest,
+    HoldResponse,
+    ReservationResponse,
+)
 
 
 router = APIRouter(
@@ -25,10 +30,6 @@ router = APIRouter(
     tags=["Reservations"],
 )
 
-
-# Temporary development account.
-# Replace with authenticated user identity in Lab 07.
-TEST_USER_ID = UUID("10000000-0000-4000-8000-000000000001")
 
 HOLD_DURATION_MINUTES = 5
 PAYMENT_AMOUNT = "5.00"
@@ -46,8 +47,13 @@ def create_hold(
         UUID, Header(alias="Idempotency-Key")
     ],
     db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[
+        User, Depends(get_current_user)
+    ],
 ) -> HoldResponse:
     """Create a temporary parking-space hold."""
+
+    user_id = current_user.id
 
     request_hash = sha256(
         f"CREATE_HOLD:{request.space_id}".encode()
@@ -55,17 +61,27 @@ def create_hold(
 
     with db.begin():
 
-        # Retrieve and lock the temporary development user.
+        # Serialize requests sharing the same operation identifier.
+        db.execute(
+            text(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended(:operation_id, 0))"
+            ),
+            {"operation_id": str(operation_id)},
+        )
+
+        # Retrieve and lock the authenticated user.
         user = db.execute(
             select(User)
-            .where(User.id == TEST_USER_ID)
+            .where(User.id == user_id)
             .with_for_update()
         ).scalar_one_or_none()
 
-        if user is None:
+        if user is None or user.password_hash == "LOGIN_DISABLED":
             raise HTTPException(
-                status_code=503,
-                detail="Development user is unavailable.",
+                status_code=401,
+                detail="User account is unavailable.",
+                headers={"WWW-Authenticate": "Bearer"},
             )
 
         # Check whether this operation was already completed.
@@ -76,7 +92,7 @@ def create_hold(
         if existing_operation is not None:
 
             if (
-                existing_operation.user_id != user.id
+                existing_operation.user_id != user_id
                 or existing_operation.operation_type != "CREATE_HOLD"
                 or existing_operation.request_hash != request_hash
             ):
@@ -141,7 +157,7 @@ def create_hold(
         # Create a new temporary hold.
         reservation = Reservation(
             id=uuid4(),
-            user_id=user.id,
+            user_id=user_id,
             space_id=space.id,
             status="HELD",
             created_at=current_time,
@@ -165,8 +181,8 @@ def create_hold(
         # Store the operation outcome in the same transaction.
         operation = OperationRecord(
             id=operation_id,
-            user_id=user.id,
-            owner_scope=f"user:{user.id}",
+            user_id=user_id,
+            owner_scope=f"user:{user_id}",
             operation_type="CREATE_HOLD",
             request_hash=request_hash,
             status="SUCCEEDED",
@@ -178,3 +194,124 @@ def create_hold(
 
     # Return success only after the transaction commits.
     return response
+
+
+def build_reservation_response(
+    reservation: Reservation,
+    space: ParkingSpace,
+    current_time: datetime,
+) -> ReservationResponse:
+    """Convert a reservation into its current public state."""
+
+    status = reservation.status
+
+    # Calculate the effective status using database time.
+    if (
+        status == "HELD"
+        and reservation.hold_expires_at <= current_time
+    ):
+        status = "EXPIRED"
+
+    elif (
+        status == "CONFIRMED"
+        and reservation.ends_at is not None
+        and reservation.ends_at <= current_time
+    ):
+        status = "COMPLETED"
+
+    return ReservationResponse(
+        id=reservation.id,
+        space_id=reservation.space_id,
+        address=space.address,
+        status=status,
+        created_at=reservation.created_at,
+        hold_expires_at=reservation.hold_expires_at,
+        starts_at=reservation.starts_at,
+        ends_at=reservation.ends_at,
+    )
+
+
+@router.get(
+    "",
+    response_model=list[ReservationResponse],
+)
+def get_reservations(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[
+        User, Depends(get_current_user)
+    ],
+) -> list[ReservationResponse]:
+    """Retrieve the authenticated user's reservations."""
+
+    current_time = db.execute(
+        select(func.now())
+    ).scalar_one()
+
+    # Retrieve only reservations owned by the authenticated user.
+    rows = db.execute(
+        select(Reservation, ParkingSpace)
+        .join(
+            ParkingSpace,
+            Reservation.space_id == ParkingSpace.id,
+        )
+        .where(
+            Reservation.user_id == current_user.id
+        )
+        .order_by(
+            Reservation.created_at.desc()
+        )
+    ).all()
+
+    return [
+        build_reservation_response(
+            reservation,
+            space,
+            current_time,
+        )
+        for reservation, space in rows
+    ]
+
+
+@router.get(
+    "/{reservation_id}",
+    response_model=ReservationResponse,
+)
+def get_reservation(
+    reservation_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[
+        User, Depends(get_current_user)
+    ],
+) -> ReservationResponse:
+    """Retrieve a reservation owned by the authenticated user."""
+
+    current_time = db.execute(
+        select(func.now())
+    ).scalar_one()
+
+    # Restrict access to reservations owned by the caller.
+    row = db.execute(
+        select(Reservation, ParkingSpace)
+        .join(
+            ParkingSpace,
+            Reservation.space_id == ParkingSpace.id,
+        )
+        .where(
+            Reservation.id == reservation_id,
+            Reservation.user_id == current_user.id,
+        )
+    ).one_or_none()
+
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Reservation not found.",
+        )
+
+    reservation, space = row
+
+    return build_reservation_response(
+        reservation,
+        space,
+        current_time,
+    )

@@ -11,7 +11,7 @@ from fastapi.security import (
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import SessionLocal
 from app.models import User
 from app.security import decode_access_token
 
@@ -21,12 +21,19 @@ bearer_scheme = HTTPBearer(
 )
 
 
+def get_auth_db():
+    """Provide an independent authentication session."""
+
+    with SessionLocal() as db:
+        yield db
+
+
 def get_current_user(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,
         Depends(bearer_scheme),
     ],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_auth_db)],
 ) -> User:
     """Identify the caller using a signed access token."""
 
