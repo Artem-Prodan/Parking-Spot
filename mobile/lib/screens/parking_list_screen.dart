@@ -1,17 +1,26 @@
-// displays a list of nearby parking spaces.
-// loads parking data from the API and allows users
-// to view parking details and refresh the list.
+// Displays a list of nearby parking spaces.
+// Loads parking data from the API and allows users
+// to view parking details, refresh the list, and sign out.
+
 import 'package:material_ui/material_ui.dart';
 
 import '../config/api_config.dart';
 import '../models/parking_search_response.dart';
+import '../models/user.dart';
 import '../services/api_client.dart';
 import 'parking_details_screen.dart';
 
 class ParkingListScreen extends StatefulWidget {
   final ApiClient? apiClient;
+  final User? user;
+  final Future<void> Function()? onLogout;
 
-  const ParkingListScreen({super.key, this.apiClient});
+  const ParkingListScreen({
+    super.key,
+    this.apiClient,
+    this.user,
+    this.onLogout,
+  });
 
   @override
   State<ParkingListScreen> createState() => _ParkingListScreenState();
@@ -62,6 +71,11 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
       });
     } on ApiException catch (error) {
       if (!mounted) return;
+
+      if (error.type == ApiErrorType.unauthorized && widget.onLogout != null) {
+        await widget.onLogout!();
+        return;
+      }
 
       setState(() {
         _errorMessage = error.message;
@@ -128,8 +142,16 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 4),
+
+                  if (widget.user != null) ...[
+                    Text('Signed in as: ${widget.user!.email}'),
+                    Text('Role: ${widget.user!.role}'),
+                    const SizedBox(height: 8),
+                  ],
+
                   Text('${data.spaces.length} parking spaces'),
                   const Text('Simulated data · Test location'),
+
                   Text(
                     'Updated: ${data.updatedAt.toLocal()}',
                     style: Theme.of(context).textTheme.bodySmall,
@@ -183,9 +205,21 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
         title: const Text('Parking Spot'),
         actions: [
           IconButton(
+            tooltip: 'Refresh',
             onPressed: _isLoading ? null : _loadParkingSpaces,
             icon: const Icon(Icons.refresh),
           ),
+
+          if (widget.onLogout != null)
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: _isLoading
+                  ? null
+                  : () async {
+                      await widget.onLogout!();
+                    },
+              icon: const Icon(Icons.logout),
+            ),
         ],
       ),
       body: _buildBody(),

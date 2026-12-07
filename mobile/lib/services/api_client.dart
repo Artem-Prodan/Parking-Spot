@@ -1,6 +1,7 @@
 // This file handles communication with the backend API.
-// It provides methods to search for available parking spaces
-// create temporary parking reservations and handling errors.
+// It provides methods for user authentication, parking search,
+// temporary reservations, and error handling.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,6 +11,8 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/hold_response.dart';
 import '../models/parking_search_response.dart';
+import '../models/user.dart';
+import '../models/auth_response.dart';
 
 enum ApiErrorType {
   network,
@@ -18,6 +21,8 @@ enum ApiErrorType {
   conflict,
   server,
   invalidResponse,
+  unauthorized,
+  forbidden,
 }
 
 class ApiException implements Exception {
@@ -40,8 +45,71 @@ class ApiException implements Exception {
 
 class ApiClient {
   final http.Client _client;
+  String? _accessToken;
 
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
+
+  // Set or remove the current access token.
+  void setAccessToken(String? token) {
+    _accessToken = token;
+  }
+
+  // Prepare request headers and include authentication when required.
+  Map<String, String> _headers({bool authenticated = true}) {
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (authenticated && _accessToken != null)
+        'Authorization': 'Bearer $_accessToken',
+    };
+  }
+
+  // Register a new user account.
+  Future<User> register({
+    required String email,
+    required String password,
+  }) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/auth/register');
+
+    return _execute(
+      request: () => _client.post(
+        uri,
+        headers: _headers(authenticated: false),
+        body: jsonEncode({'email': email, 'password': password}),
+      ),
+      expectedStatus: 201,
+      parser: User.fromJson,
+    );
+  }
+
+  // Authenticate a user.
+  Future<AuthResponse> login({
+    required String email,
+    required String password,
+  }) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/auth/login');
+
+    return _execute(
+      request: () => _client.post(
+        uri,
+        headers: _headers(authenticated: false),
+        body: jsonEncode({'email': email, 'password': password}),
+      ),
+      expectedStatus: 200,
+      parser: AuthResponse.fromJson,
+    );
+  }
+
+  // Retrieve the authenticated user's profile.
+  Future<User> getCurrentUser() async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/auth/me');
+
+    return _execute(
+      request: () => _client.get(uri, headers: _headers()),
+      expectedStatus: 200,
+      parser: User.fromJson,
+    );
+  }
 
   // Retrieve parking spaces from the web service.
   Future<ParkingSearchResponse> getParkingSpaces({
@@ -56,7 +124,7 @@ class ApiClient {
     );
 
     return _execute(
-      request: () => _client.get(uri),
+      request: () => _client.get(uri, headers: _headers()),
       expectedStatus: 200,
       parser: ParkingSearchResponse.fromJson,
     );
@@ -72,10 +140,7 @@ class ApiClient {
     return _execute(
       request: () => _client.post(
         uri,
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': operationId,
-        },
+        headers: {..._headers(), 'Idempotency-Key': operationId},
         body: jsonEncode({'space_id': spaceId}),
       ),
       expectedStatus: 201,
@@ -125,6 +190,7 @@ class ApiClient {
     }
   }
 
+  // Convert HTTP errors into application-specific exceptions.
   ApiException _handleError(http.Response response) {
     final statusCode = response.statusCode;
     String? detail;
@@ -137,6 +203,22 @@ class ApiClient {
       }
     } on FormatException {
       // Use the default error message.
+    }
+
+    if (statusCode == 401) {
+      return ApiException(
+        ApiErrorType.unauthorized,
+        detail ?? 'Authentication required.',
+        statusCode: statusCode,
+      );
+    }
+
+    if (statusCode == 403) {
+      return ApiException(
+        ApiErrorType.forbidden,
+        detail ?? 'Access denied.',
+        statusCode: statusCode,
+      );
     }
 
     if (statusCode == 409) {
@@ -162,6 +244,7 @@ class ApiClient {
     );
   }
 
+  // Release HTTP client resources.
   void close() {
     _client.close();
   }

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'screens/parking_list_screen.dart';
+import 'screens/session_screen.dart';
 
 void main() {
   runApp(const ParkingSpotApp());
@@ -18,7 +18,7 @@ class ParkingSpotApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
         useMaterial3: true,
       ),
-      home: const ParkingListScreen(),
+      home: const SessionScreen(),
     );
   }
 }

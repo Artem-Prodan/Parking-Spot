@@ -22,13 +22,14 @@ class ParkingDetailsScreen extends StatefulWidget {
 class _ParkingDetailsScreenState extends State<ParkingDetailsScreen> {
   bool _isSubmitting = false;
   bool _outcomeUnknown = false;
+  bool _requiresLogin = false;
 
   String? _operationId;
   String? _errorMessage;
   HoldResponse? _hold;
 
   Future<void> _createHold() async {
-    if (_isSubmitting || _hold != null) return;
+    if (_isSubmitting || _hold != null || _requiresLogin) return;
 
     // Preserve the identifier when retrying an uncertain request.
     _operationId ??= const Uuid().v4();
@@ -56,9 +57,23 @@ class _ParkingDetailsScreenState extends State<ParkingDetailsScreen> {
 
       setState(() {
         _isSubmitting = false;
-        _outcomeUnknown = error.outcomeUnknown;
+        _requiresLogin = error.type == ApiErrorType.unauthorized;
 
-        if (_outcomeUnknown) {
+        // A rejected retry does not resolve an earlier uncertain write.
+        _outcomeUnknown = _outcomeUnknown || error.outcomeUnknown;
+
+        if (error.type == ApiErrorType.unauthorized) {
+          _errorMessage = _outcomeUnknown
+              ? 'Session expired or invalid. '
+                    'The earlier hold result is unknown. '
+                    'Return to the list and sign in again to check availability.'
+              : 'Session expired or invalid. '
+                    'Return to the list and sign in again.';
+
+          if (!_outcomeUnknown) {
+            _operationId = null;
+          }
+        } else if (_outcomeUnknown) {
           _errorMessage =
               '${error.message}\n'
               'The operation result is unknown. '
@@ -85,19 +100,25 @@ class _ParkingDetailsScreenState extends State<ParkingDetailsScreen> {
               color: expired ? Colors.orange : Colors.green,
               size: 40,
             ),
+
             const SizedBox(height: 12),
+
             Text(
               expired
                   ? 'Hold was created but has expired'
                   : 'Temporary hold confirmed',
               style: Theme.of(context).textTheme.titleLarge,
             ),
+
             const SizedBox(height: 8),
+
             Text('Reservation ID: ${hold.reservationId}'),
             Text('Original status: ${hold.status}'),
             Text('Expires at: ${hold.holdExpiresAt.toLocal()}'),
             Text('Payment amount: ${hold.amount} ${hold.currency}'),
+
             const SizedBox(height: 8),
+
             const Text('Payment has not been made.'),
           ],
         ),
@@ -118,23 +139,32 @@ class _ParkingDetailsScreenState extends State<ParkingDetailsScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             const Icon(Icons.local_parking, size: 80),
+
             const SizedBox(height: 24),
+
             Text(
               space.address,
               style: Theme.of(context).textTheme.headlineSmall,
             ),
+
             const SizedBox(height: 12),
+
             Text('Distance: ${space.distanceM} m'),
             const Text('Distance type: geographical'),
             const Text('Data source: simulated records'),
+
             const SizedBox(height: 8),
+
             Text(
               'Availability at search time: '
               '${space.available ? "Available" : "Unavailable"}',
             ),
+
             const Divider(height: 40),
+
             const Text('Temporary hold: 5 minutes'),
             const Text('Simulated payment: 5.00 PLN'),
+
             const SizedBox(height: 24),
 
             if (hold != null) _buildHoldResult(hold),
@@ -152,7 +182,8 @@ class _ParkingDetailsScreenState extends State<ParkingDetailsScreen> {
               const Center(child: CircularProgressIndicator())
             else if (hold == null)
               FilledButton(
-                onPressed: space.available || _outcomeUnknown
+                onPressed:
+                    !_requiresLogin && (space.available || _outcomeUnknown)
                     ? _createHold
                     : null,
                 child: Text(
