@@ -25,6 +25,7 @@ VIZJA University in Warsaw
 ## Project Status
 
 M1 — Analysis & Design (Completed)
+
 Current stage: Lab 05 — Web Service and Database Foundation (Completed)
 
 The web service and PostgreSQL database foundation have been implemented. The service supports parking-space retrieval, geographical distance calculation, temporary parking holds, input validation, and basic duplicate-operation protection.
@@ -68,7 +69,6 @@ The web service and PostgreSQL database foundation have been implemented. The se
 - Git
 - GitHub
 - diagrams.net (draw.io)
-- Mermaid
 
 ## System Architecture
 
