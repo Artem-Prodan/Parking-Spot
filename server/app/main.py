@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
-from app.routers import parking, reservations
+from app.routers import parking, reservations, auth
 
 
 # Initialize the FastAPI application.
@@ -25,6 +25,7 @@ app = FastAPI(
 # Register application routers.
 app.include_router(parking.router)
 app.include_router(reservations.router)
+app.include_router(auth.router)
 
 
 @app.get("/api/v1/health", tags=["System"])

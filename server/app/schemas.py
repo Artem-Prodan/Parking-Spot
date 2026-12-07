@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field
 
 
 class ParkingSpaceResponse(BaseModel):
@@ -38,3 +38,39 @@ class HoldResponse(BaseModel):
     hold_expires_at: datetime
     amount: str
     currency: str
+
+class RegisterRequest(BaseModel):
+    """User registration request."""
+
+    email: EmailStr
+    password: str = Field(
+        min_length=8,
+        max_length=128,
+    )
+
+
+class LoginRequest(BaseModel):
+    """User authentication request."""
+
+    email: EmailStr
+    password: str = Field(
+        min_length=1,
+        max_length=128,
+    )
+
+
+class UserResponse(BaseModel):
+    """Public user-account information."""
+
+    id: UUID
+    email: str
+    role: str
+
+
+class TokenResponse(BaseModel):
+    """Successful authentication response."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse
