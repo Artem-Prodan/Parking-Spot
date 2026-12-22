@@ -1,13 +1,16 @@
-// Displays a list of nearby parking spaces.
-// Loads parking data from the API and allows users
-// to view parking details, refresh the list, and sign out.
+// Displays nearby parking spaces based on the selected location.
+// Handles parking search, location selection, error states,
+// navigation, and session-related actions.
 
 import 'package:material_ui/material_ui.dart';
 
 import '../config/api_config.dart';
 import '../models/parking_search_response.dart';
 import '../models/user.dart';
+import '../models/user_location.dart';
 import '../services/api_client.dart';
+import '../services/location_service.dart';
+import '../widgets/location_selector.dart';
 import 'parking_details_screen.dart';
 
 class ParkingListScreen extends StatefulWidget {
@@ -29,9 +32,25 @@ class ParkingListScreen extends StatefulWidget {
 class _ParkingListScreenState extends State<ParkingListScreen> {
   late final ApiClient _apiClient;
 
+  final _locationService = LocationService();
+
+  static const _testLocation = UserLocation(
+    latitude: ApiConfig.defaultLatitude,
+    longitude: ApiConfig.defaultLongitude,
+    source: LocationSource.test,
+  );
+
+  UserLocation _location = _testLocation;
+
   ParkingSearchResponse? _data;
+
   String? _errorMessage;
-  bool _isLoading = true;
+  String? _locationError;
+
+  bool _isLoading = false;
+  bool _isLocating = false;
+
+  bool get _isBusy => _isLoading || _isLocating;
 
   @override
   void initState() {
@@ -51,16 +70,20 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
     super.dispose();
   }
 
+  // Retrieve parking data using the active search coordinates.
   Future<void> _loadParkingSpaces() async {
+    if (_isBusy) return;
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _data = null;
     });
 
     try {
       final result = await _apiClient.getParkingSpaces(
-        latitude: ApiConfig.defaultLatitude,
-        longitude: ApiConfig.defaultLongitude,
+        latitude: _location.latitude,
+        longitude: _location.longitude,
       );
 
       if (!mounted) return;
@@ -84,6 +107,90 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
     }
   }
 
+  // Apply new coordinates and refresh the parking search.
+  Future<void> _applyLocation(UserLocation location) async {
+    if (!mounted) return;
+
+    setState(() {
+      _location = location;
+      _locationError = null;
+    });
+
+    await _loadParkingSpaces();
+  }
+
+  // Retrieve coordinates from native location services.
+  Future<void> _useDeviceLocation() async {
+    if (_isBusy) return;
+
+    setState(() {
+      _isLocating = true;
+      _locationError = null;
+    });
+
+    UserLocation? location;
+
+    try {
+      location = await _locationService.getCurrentLocation();
+    } on LocationException catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _locationError =
+            '${error.message}\n'
+            'Previous search location retained.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _locationError =
+            'Unable to access device location.\n'
+            'Previous search location retained.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLocating = false;
+        });
+      }
+    }
+
+    if (!mounted || location == null) return;
+
+    await _applyLocation(location);
+  }
+
+  // Open the manual coordinate input dialog.
+  Future<void> _useManualLocation() async {
+    if (_isBusy) return;
+
+    final location = await showManualLocationDialog(context, _location);
+
+    if (!mounted || location == null) return;
+
+    await _applyLocation(location);
+  }
+
+  // Handle the selected location source.
+  Future<void> _selectLocation(LocationSource source) async {
+    if (_isBusy) return;
+
+    switch (source) {
+      case LocationSource.device:
+        await _useDeviceLocation();
+        return;
+
+      case LocationSource.manual:
+        await _useManualLocation();
+        return;
+
+      case LocationSource.test:
+        await _applyLocation(_testLocation);
+        return;
+    }
+  }
+
   String _formatDistance(int distance) {
     if (distance < 1000) {
       return '$distance m';
@@ -93,7 +200,7 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
   }
 
   Widget _buildBody() {
-    if (_isLoading) {
+    if (_isLoading || _isLocating) {
       return const Center(child: CircularProgressIndicator());
     }
 
@@ -106,8 +213,11 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
             children: [
               const Icon(Icons.error_outline, size: 48),
               const SizedBox(height: 16),
+
               Text(_errorMessage!, textAlign: TextAlign.center),
+
               const SizedBox(height: 16),
+
               FilledButton(
                 onPressed: _loadParkingSpaces,
                 child: const Text('Retry'),
@@ -141,6 +251,7 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
                     'Nearby parking spaces',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
+
                   const SizedBox(height: 4),
 
                   if (widget.user != null) ...[
@@ -150,7 +261,8 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
                   ],
 
                   Text('${data.spaces.length} parking spaces'),
-                  const Text('Simulated data · Test location'),
+
+                  const Text('Simulated parking data · Geographical distance'),
 
                   Text(
                     'Updated: ${data.updatedAt.toLocal()}',
@@ -166,17 +278,22 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
           return Card(
             child: ListTile(
               contentPadding: const EdgeInsets.all(16),
+
               leading: Icon(
                 Icons.local_parking,
                 color: space.available ? Colors.green : Colors.grey,
                 size: 32,
               ),
+
               title: Text(space.address),
+
               subtitle: Text(
                 '${_formatDistance(space.distanceM)}'
                 ' · ${space.available ? "Available" : "Unavailable"}',
               ),
+
               trailing: const Icon(Icons.chevron_right),
+
               onTap: () async {
                 await Navigator.of(context).push(
                   MaterialPageRoute(
@@ -206,14 +323,14 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: _isLoading ? null : _loadParkingSpaces,
+            onPressed: _isBusy ? null : _loadParkingSpaces,
             icon: const Icon(Icons.refresh),
           ),
 
           if (widget.onLogout != null)
             IconButton(
               tooltip: 'Sign out',
-              onPressed: _isLoading
+              onPressed: _isBusy
                   ? null
                   : () async {
                       await widget.onLogout!();
@@ -222,7 +339,20 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
             ),
         ],
       ),
-      body: _buildBody(),
+
+      body: Column(
+        children: [
+          LocationSelector(
+            location: _location,
+            isBusy: _isBusy,
+            isLocating: _isLocating,
+            errorMessage: _locationError,
+            onSelected: _selectLocation,
+          ),
+
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 }
