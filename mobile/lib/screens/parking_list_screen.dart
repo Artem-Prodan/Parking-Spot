@@ -12,6 +12,7 @@ import '../services/api_client.dart';
 import '../services/location_service.dart';
 import '../widgets/location_selector.dart';
 import 'parking_details_screen.dart';
+import 'parking_map_screen.dart';
 
 class ParkingListScreen extends StatefulWidget {
   final ApiClient? apiClient;
@@ -191,6 +192,30 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
     }
   }
 
+  // Display the current parking search results on the map.
+  Future<void> _openParkingMap() async {
+    final data = _data;
+
+    if (_isBusy || data == null) return;
+
+    final shouldRefresh = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => ParkingMapScreen(
+          location: _location,
+          spaces: data.spaces,
+          updatedAt: data.updatedAt,
+          apiClient: _apiClient,
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (shouldRefresh == true) {
+      await _loadParkingSpaces();
+    }
+  }
+
   String _formatDistance(int distance) {
     if (distance < 1000) {
       return '$distance m';
@@ -321,6 +346,12 @@ class _ParkingListScreenState extends State<ParkingListScreen> {
       appBar: AppBar(
         title: const Text('Parking Spot'),
         actions: [
+          IconButton(
+            tooltip: 'Open parking map',
+            onPressed: _isBusy || _data == null ? null : _openParkingMap,
+            icon: const Icon(Icons.map_outlined),
+          ),
+
           IconButton(
             tooltip: 'Refresh',
             onPressed: _isBusy ? null : _loadParkingSpaces,
